@@ -8,6 +8,11 @@ robustness rather than peak dev PnL):
   * Enter long when the close breaks above its trailing 240-bar high AND
     its 120-bar log return exceeds 90 bps. One clip of 40% of equity,
     at most one position per asset, 30-bar cooldown after an exit.
+  * All-in after halfway: from bar 720 on, while equity is still at
+    least $950, a breakout entry sizes 50% of equity -- the harness cap
+    per asset -- so both assets firing together deploy 100% of equity.
+    The dev day has no breakout after bar 720, so this changes nothing
+    on dev; it only sizes up a late breakout on race day.
   * Exit on a 250 bps trailing stop from the peak since entry, or after
     holding more than 300 bars. Winners are never capped with a
     take-profit: the dev day's whole edge is two long runs.
@@ -40,6 +45,9 @@ LOOKBACK = 240          # trailing-high window (bars)
 RET_WIN = 120           # return window (bars)
 RET_THR_BPS = 90        # 120-bar log return must exceed 90 bps
 WEIGHT = 0.40           # entry size as a share of equity
+ALLIN_BAR = 720         # halfway through the 1440-bar race window
+ALLIN_EQ_MIN = 950_000_000  # all-in only while equity >= $950
+ALLIN_WEIGHT = 0.50     # entry size after halfway (harness cap/asset)
 TRAIL_BPS = 250         # trailing stop from peak since entry
 MAX_HOLD = 300          # exit once held more than 300 bars
 COOLDOWN = 30           # bars after an exit before re-entering
@@ -161,7 +169,10 @@ class Bot:
                     continue
                 if c > hi and self._ret120_bps(sym, seq) > RET_THR_BPS:
                     room = state.weight_room(sym)
-                    amt = int(WEIGHT * state.equity)
+                    w = WEIGHT
+                    if seq >= ALLIN_BAR and state.equity >= ALLIN_EQ_MIN:
+                        w = ALLIN_WEIGHT
+                    amt = int(w * state.equity)
                     cash_cap = state.cash * 9 // 10
                     if cash_cap < amt:
                         amt = cash_cap
