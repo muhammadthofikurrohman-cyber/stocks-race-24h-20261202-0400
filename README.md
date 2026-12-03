@@ -6,7 +6,7 @@
 
 A tokenized-stock trading bot for make.fun's "Race a tokenized stock trading bot live for 24 hours" bounty. It trades NVDAX and TSLAX (the only assets whose 120-minute moves regularly clear the ~42-50 bps round-trip cost) on 1-minute bars: enter long on a 240-bar-high breakout confirmed by a 120-bar log return above 90 bps, size 35% of equity, exit on a 250 bps trailing stop or after 300 bars, with a 15% equity circuit breaker and a cheap $10 trade-count fallback so the 20-fill guardrail is met by construction. Deterministic, standard library only, no network, clock, or environment reads.
 
-Local dev grade (kit `grade-local`, process driver): net PnL +$13.04, 20 trades, max drawdown 0.95%, 2x-fee PnL +$11.45 (simulator estimate).
+Local dev grade (kit `grade-local`, process driver): net PnL +$14.85, 20 trades, max drawdown 1.09%, 2x-fee PnL +$13.05 (simulator estimate).
 
 ## Run it
 

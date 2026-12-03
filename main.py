@@ -6,7 +6,7 @@ robustness rather than peak dev PnL):
     regularly clear the ~42-50 bps round-trip cost. QQQX/SPYX never move
     far enough to pay for a trade, so they are never traded.
   * Enter long when the close breaks above its trailing 240-bar high AND
-    its 120-bar log return exceeds 90 bps. One clip of 35% of equity,
+    its 120-bar log return exceeds 90 bps. One clip of 40% of equity,
     at most one position per asset, 30-bar cooldown after an exit.
   * Exit on a 250 bps trailing stop from the peak since entry, or after
     holding more than 300 bars. Winners are never capped with a
@@ -39,7 +39,7 @@ ASSETS = ("NVDAX", "TSLAX")
 LOOKBACK = 240          # trailing-high window (bars)
 RET_WIN = 120           # return window (bars)
 RET_THR_BPS = 90        # 120-bar log return must exceed 90 bps
-WEIGHT = 0.35           # entry size as a share of equity
+WEIGHT = 0.40           # entry size as a share of equity
 TRAIL_BPS = 250         # trailing stop from peak since entry
 MAX_HOLD = 300          # exit once held more than 300 bars
 COOLDOWN = 30           # bars after an exit before re-entering
