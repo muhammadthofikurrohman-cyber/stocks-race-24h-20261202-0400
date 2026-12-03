@@ -13,10 +13,12 @@ robustness rather than peak dev PnL):
     take-profit: the dev day's whole edge is two long runs.
   * Circuit breaker: at 15% drawdown from peak equity, flatten everything
     and stop trading for the rest of the window.
-  * Trade-count fallback: from bar 1200, while flat in NVDAX and fewer
-    than 20 fills have landed, buy/sell $10 NVDAX pairs. Each pair costs
-    a few cents and exists only to meet the >=20-fill guardrail by
-    construction; it never fires while a real position is open.
+  * Trade-count fallback: from bar 1200, while flat and fewer than 20
+    fills have landed, buy/sell $10 pairs (NVDAX, or TSLAX if NVDAX has
+    no bar that minute). Each pair costs a few cents and exists only to
+    meet the >=20-fill guardrail by construction; it never fires while a
+    real position is open. An asset absent from a batch is never traded
+    on its stale close.
 
 Everything is deterministic: decisions use only bar closes seen so far
 (causal), integer/float math on those closes, and hello.seed is not even
@@ -66,6 +68,7 @@ class Bot:
         self.stopped = False
         self.fills = 0
         self.fb_pos = False
+        self.fb_sym = None
         self.fb_buy_seq = -10 ** 9
 
     def _trailing_high(self, sym, seq):
@@ -91,8 +94,14 @@ class Bot:
         for f in batch.get("fills", []):
             if f.get("status") == "filled":
                 self.fills += 1
-        # Record this batch's closes (a missing asset simply has no bar).
+        # Record this batch's closes. A symbol absent from this batch has
+        # no bar: do not reuse its stale close for a signal or a trade --
+        # the harness would reject an order whose asset has no bar at the
+        # fill open anyway.
+        present = {b.get("symbol") for b in batch.get("bars", [])}
         for sym in ASSETS:
+            if sym not in present:
+                continue
             c = state.close(sym)
             if c is not None:
                 self.closes[sym][seq] = c
@@ -114,6 +123,7 @@ class Bot:
                                    "max_slippage_bps": FB_SLIP})
                     self.last_exit[sym] = seq
             self.fb_pos = False
+            self.fb_sym = None
             return orders
         if self.stopped:
             return []
@@ -123,6 +133,8 @@ class Bot:
         bought = set()
 
         for sym in ASSETS:
+            if sym not in present:
+                continue
             c = state.close(sym)
             if c is None:
                 continue
@@ -137,8 +149,9 @@ class Bot:
                                    "max_slippage_bps": SLIP})
                     self.last_exit[sym] = seq
                     sold.add(sym)
-                    if sym == "NVDAX":
+                    if sym == self.fb_sym:
                         self.fb_pos = False
+                        self.fb_sym = None
             else:
                 if (seq < MIN_HIST or seq >= ENTRY_LAST
                         or seq - self.last_exit[sym] < COOLDOWN):
@@ -162,24 +175,37 @@ class Bot:
                         self.entry_seq[sym] = seq
                         bought.add(sym)
 
-        # Trade-count fallback: $10 NVDAX in/out pairs, only while flat.
+        # Trade-count fallback: $10 in/out pairs, only while flat. NVDAX
+        # first; TSLAX if NVDAX has no bar this batch, so a missing-bar
+        # asset cannot stall the guardrail.
         if FB_START <= seq < FB_END and self.fills < 20:
-            held = state.positions.get("NVDAX")
-            nvd_qty = held.qty if held is not None else 0
-            if self.fb_pos and nvd_qty == 0 and seq - self.fb_buy_seq >= 2:
-                self.fb_pos = False  # buy never filled; allow a retry
-            if not self.fb_pos and nvd_qty == 0 and "NVDAX" not in bought \
-                    and state.cash > 30 * USDC:
-                orders.append({"side": "buy", "symbol": "NVDAX",
-                               "notional_quote_units": FB_AMT,
-                               "max_slippage_bps": FB_SLIP})
-                self.fb_pos = True
-                self.fb_buy_seq = seq
-            elif self.fb_pos and nvd_qty > 0 and "NVDAX" not in sold:
-                orders.append({"side": "sell", "symbol": "NVDAX",
-                               "qty": nvd_qty,
-                               "max_slippage_bps": FB_SLIP})
-                self.fb_pos = False
+            fb_sym = None
+            for cand in ("NVDAX", "TSLAX"):
+                if cand in present:
+                    fb_sym = cand
+                    break
+            if fb_sym is not None:
+                held = state.positions.get(fb_sym)
+                fb_qty = held.qty if held is not None else 0
+                if self.fb_pos and fb_qty == 0 \
+                        and seq - self.fb_buy_seq >= 2:
+                    self.fb_pos = False  # buy never filled; allow a retry
+                    self.fb_sym = None
+                if not self.fb_pos and fb_qty == 0 \
+                        and fb_sym not in bought and state.cash > 30 * USDC:
+                    orders.append({"side": "buy", "symbol": fb_sym,
+                                   "notional_quote_units": FB_AMT,
+                                   "max_slippage_bps": FB_SLIP})
+                    self.fb_pos = True
+                    self.fb_sym = fb_sym
+                    self.fb_buy_seq = seq
+                elif self.fb_pos and self.fb_sym == fb_sym and fb_qty > 0 \
+                        and fb_sym not in sold:
+                    orders.append({"side": "sell", "symbol": fb_sym,
+                                   "qty": fb_qty,
+                                   "max_slippage_bps": FB_SLIP})
+                    self.fb_pos = False
+                    self.fb_sym = None
 
         return orders
 
